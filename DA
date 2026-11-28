@@ -1,0 +1,132 @@
+local cfg = {
+    fov = 150,
+    smooth = 15,
+    key = "C",
+    hitboxes = { ["Head"] = true, ["Chest"] = false, ["Pelvis"] = false },
+    hitchance = 50,
+    visible_check = true,
+    enabled = false
+}
+
+local active = false
+local camera = workspace.CurrentCamera
+
+-- Helper to check if a specific hitbox is selected
+local function is_hitbox_selected(name)
+    return cfg.hitboxes[name] == true
+end
+
+-- Update hitbox table based on the multiselect return
+local function update_hitboxes(selected_table)
+    -- Reset all to false
+    cfg.hitboxes["Head"] = false
+    cfg.hitboxes["Chest"] = false
+    cfg.hitboxes["Pelvis"] = false
+    
+    -- Apply selections
+    for _, box in ipairs(selected_table) do
+        cfg.hitboxes[box] = true
+    end
+end
+
+local function get_target()
+    local closest = nil
+    local dist = cfg.fov
+    local my_pos = camera.CFrame.Position
+    
+    local enemies = {}
+    pcall(function() enemies = entity.get_enemies() end)
+    
+    for _, e in pairs(enemies) do
+        if type(e) == "userdata" then
+            local ok, alive = pcall(entity.is_alive, e)
+            if ok and alive then
+                -- Check all selected hitboxes
+                local boxes_to_check = {}
+                if is_hitbox_selected("Head") then table.insert(boxes_to_check, "head") end
+                if is_hitbox_selected("Chest") then table.insert(boxes_to_check, "chest") end
+                if is_hitbox_selected("Pelvis") then table.insert(boxes_to_check, "pelvis") end
+
+                for _, box_name in ipairs(boxes_to_check) do
+                    local h_ok, pos = pcall(entity.get_player_hitbox_position, e, box_name)
+                    
+                    if h_ok and pos then
+                        local pass = true
+                        
+                        -- Visibility & Hitchance check
+                        if cfg.visible_check then
+                            local v_ok, f = pcall(trace.line, my_pos, pos)
+                            if not v_ok or not f or f < 0.98 then
+                                pass = false
+                            end
+                        end
+                        
+                        -- Hitchance simulation
+                        if pass and cfg.hitchance > 0 then
+                            local hc_ok, hc = pcall(rage.get_hitchance, e, box_name)
+                            if hc_ok and hc and hc < cfg.hitchance then
+                                pass = false
+                            end
+                        end
+                        
+                        if pass then
+                            local s_ok, sp = pcall(function() return (pos - my_pos).Magnitude end)
+                            if s_ok and sp < dist then
+                                dist = sp
+                                closest = pos
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+local function aim_loop()
+    while task.wait() do
+        if active and cfg.enabled then
+            local target = get_target()
+            if target then
+                local cam_pos = camera.CFrame.Position
+                local target_cf = CFrame.lookAt(cam_pos, target)
+                
+                -- Smooth step based on distance
+                local alpha = math.clamp(cfg.smooth / 100, 0.01, 1.0)
+                camera.CFrame = camera.CFrame:Lerp(target_cf, alpha)
+            end
+        end
+    end
+end
+
+task.spawn(aim_loop)
+
+if input.on_key_press then
+    pcall(input.on_key_press, cfg.key, function()
+        active = not active
+    end)
+end
+
+pcall(function()
+    local tab = menu.new_tab("Dormant Aim")
+    if not tab then return end
+    local s = tab.new_section(tab, "Aimbot", "Left")
+    if not s then return end
+    
+    s.new_toggle(s, "Enable (Key: "..cfg.key..")", false, function(v) 
+        cfg.enabled = v
+        if not v then active = false end
+    end)
+    
+    s.new_slider(s, "FOV", 10, 360, 150, 0, "°", function(v) cfg.fov = v end)
+    s.new_slider(s, "Smoothness", 1, 100, 15, 0, "", function(v) cfg.smooth = v end)
+    s.new_slider(s, "Hitchance", 0, 100, 50, 0, "%", function(v) cfg.hitchance = v end)
+    s.new_toggle(s, "Visible Check", true, function(v) cfg.visible_check = v end)
+    
+    -- Multiselect for Hitboxes
+    -- Note: new_multiselect(tab, section, name, option1, option2, option3...)
+    s.new_multiselect(s, "Hitboxes", "Head", "Chest", "Pelvis", function(v)
+        update_hitboxes(v)
+    end)
+end)
