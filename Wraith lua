@@ -1,0 +1,1258 @@
+--[[
+================================================================================
+    WRAITH — ULTIMATE EDITION v8.5 (Velocity Prediction)
+    Anti-Aim · DT · Resolver · Freestanding · ESP · Logger · Smart BAIM · Prediction
+================================================================================
+]]
+
+local tab      = menu.new_tab("Wraith Ultimate", "rbxassetid://10734975692")
+local sec_main = tab:new_section("Anti-Aim",     "Left")
+local sec_des  = tab:new_section("Desync",       "Left")
+local sec_jit  = tab:new_section("Jitter",       "Left")
+local sec_fs   = tab:new_section("Freestanding", "Left")
+local sec_wep  = tab:new_section("Weapons",      "Left")
+local sec_dt   = tab:new_section("Double Tap",   "Left")
+local sec_copy = tab:new_section("Auto-Copy",    "Right")
+local sec_pred = tab:new_section("Prediction",   "Right")
+local sec_man  = tab:new_section("Manual",       "Right")
+local sec_def  = tab:new_section("Defense",      "Right")
+local sec_res  = tab:new_section("Resolver",     "Right")
+local sec_vis  = tab:new_section("Visuals",      "Right")
+local sec_cfg  = tab:new_section("Config",       "Right")
+
+local apply_preset, reset_jitter, save_config, load_config, reset_all
+local add_log
+
+-- ============================================================
+--  CONFIG: CORE
+-- ============================================================
+local cfg_enabled = sec_main:new_toggle("Enable Wraith", true)
+local cfg_debug   = sec_main:new_toggle("Debug HUD", false)
+
+local cfg_yaw_base = sec_main:new_combobox("Yaw Base", {
+    "Backward", "Sideways", "Forward", "Custom"
+}, "Backward")
+local cfg_yaw_custom = sec_main:new_slider("Custom Yaw (°)", -180, 180, 180, 0, "°")
+local cfg_pitch_mode = sec_main:new_combobox("Pitch", { "Down", "Up", "Zero", "Custom" }, "Down")
+local cfg_pitch_custom = sec_main:new_slider("Custom Pitch (°)", -89, 89, -89, 0, "°")
+local cfg_ext_angles = sec_main:new_slider("Body Lean (%)", -100, 100, 35, 0, "%")
+local cfg_preset = sec_main:new_combobox("Preset", {
+    "Default", "Aggressive", "Defensive", "Low delta",
+    "Unpredictable", "Skeet", "Neverlose", "Freestanding"
+}, "Default", function(name) apply_preset(name) end)
+
+-- ============================================================
+--  CONFIG: DESYNC
+-- ============================================================
+local cfg_desync       = sec_des:new_toggle("Desync", true)
+local cfg_inverter     = sec_des:new_combobox("Inverter", {
+    "Left", "Right", "Random Per Shift", "LBY-Only", "Phase-Shifted", "Manual Phase"
+}, "Random Per Shift")
+local cfg_man_phase    = sec_des:new_keybind("Manual Phase Key", "Hold", "V")
+local cfg_desync_left  = sec_des:new_slider("Desync Limit L (°)", 0, 86, 86, 0, "°")
+local cfg_desync_right = sec_des:new_slider("Desync Limit R (°)", 0, 86, 86, 0, "°")
+local cfg_twist        = sec_des:new_slider("Twist Angle (°)", 0, 86, 30, 0, "°")
+
+-- ============================================================
+--  CONFIG: JITTER
+-- ============================================================
+local cfg_jitter_mode = sec_jit:new_combobox("Jitter Mode", {
+    "Off", "Tick Jitter", "Irregular", "Desync-Synced", "Controlled Random",
+    "Spin", "Random", "5-Way", "Taser", "Sine Wave"
+}, "Irregular", function(_) reset_jitter() end)
+local cfg_jitter_amt   = sec_jit:new_slider("Jitter Amount (°)", 0, 180, 90, 0, "°")
+local cfg_jitter_speed = sec_jit:new_slider("Spin/Sway Speed", 1, 720, 200, 0, "°/s")
+local cfg_lby_breaker  = sec_jit:new_toggle("LBY Breaker", true)
+local cfg_lby_min      = sec_jit:new_slider("LBY Interval Min", 30, 400, 60, 0, "ms")
+local cfg_lby_max      = sec_jit:new_slider("LBY Interval Max", 30, 500, 250, 0, "ms")
+
+-- ============================================================
+--  CONFIG: FREESTANDING
+-- ============================================================
+local cfg_fs_enabled    = sec_fs:new_toggle("Enable Freestanding", false)
+local cfg_fs_mode       = sec_fs:new_combobox("FS Mode", { "Closest Cover", "Anti-Peek" }, "Closest Cover")
+local cfg_fs_radius     = sec_fs:new_slider("Threat Radius", 100, 2000, 800, 0, "studs")
+local cfg_fs_steps      = sec_fs:new_slider("Yaw Steps (°)", 15, 45, 30, 0, "°")
+local cfg_fs_prefer_near= sec_fs:new_toggle("Prefer Near Cover", true)
+local cfg_fs_key        = sec_fs:new_keybind("Freestanding Key", "Hold")
+local cfg_fs_lock_key   = sec_fs:new_keybind("Lock Angle Key", "Toggle", "F")
+
+-- ============================================================
+--  CONFIG: WEAPON SPECIFIC
+-- ============================================================
+local cfg_wep_enabled   = sec_wep:new_toggle("Enable Weapon AA", false)
+local cfg_wep_sniper    = sec_wep:new_slider("Sniper Extra Jitter", 0, 90, 30, 0, "°")
+local cfg_wep_auto      = sec_wep:new_slider("Auto Extra Jitter", 0, 90, 10, 0, "°")
+local cfg_wep_pistol    = sec_wep:new_slider("Pistol Extra Jitter", 0, 90, 5, 0, "°")
+local cfg_wep_desync    = sec_wep:new_toggle("Dynamic Desync Limits", true)
+
+-- ============================================================
+--  CONFIG: DOUBLE TAP
+-- ============================================================
+local cfg_dt_enabled    = sec_dt:new_toggle("Enable Defensive DT", false)
+local cfg_dt_pattern    = sec_dt:new_combobox("DT Pattern", {
+    "Alternate", "Random", "Left Only", "Right Only"
+}, "Alternate")
+local cfg_dt_on_miss    = sec_dt:new_toggle("Auto-Shift on Miss", true)
+local cfg_dt_pitch      = sec_dt:new_slider("DT Pitch Flick (°)", 0, 89, 89, 0, "°")
+local cfg_dt_yaw        = sec_dt:new_slider("DT Yaw Flick (°)", 0, 180, 120, 0, "°")
+local cfg_dt_interval   = sec_dt:new_slider("DT Flick Interval", 0, 200, 30, 0, "ms")
+local cfg_dt_unchoke    = sec_dt:new_toggle("DT Unchoke On Shift End", true)
+local cfg_dt_req_charge = sec_dt:new_toggle("DT Require Full Charge", true)
+local cfg_dt_min_charge = sec_dt:new_slider("DT Min Charge", 1, 14, 12, 0, "t")
+local cfg_dt_key        = sec_dt:new_keybind("DT Keybind", "Hold")
+
+-- ============================================================
+--  CONFIG: AUTO-COPY
+-- ============================================================
+local cfg_copy_enabled  = sec_copy:new_toggle("Auto-Copy AA", false)
+local cfg_copy_target   = sec_copy:new_combobox("Copy Target", {
+    "Best Player", "Closest Enemy", "Crosshair"
+}, "Crosshair")
+local cfg_copy_reverse  = sec_copy:new_toggle("Reverse Angle (180°)", true)
+local cfg_copy_desync   = sec_copy:new_toggle("Copy Desync Side", true)
+local cfg_copy_pitch    = sec_copy:new_toggle("Copy Pitch", false)
+
+-- ============================================================
+--  CONFIG: PREDICTION
+-- ============================================================
+local cfg_pred_enabled = sec_pred:new_toggle("Enable Prediction", true)
+local cfg_pred_ping    = sec_pred:new_slider("Extra Ping (ms)", 0, 200, 50, 0, "ms")
+local cfg_pred_vis     = sec_pred:new_toggle("Show Future Box", false)
+
+-- ============================================================
+--  CONFIG: MANUAL
+-- ============================================================
+local cfg_manual_enabled = sec_man:new_toggle("Manual AA", false)
+local cfg_man_left       = sec_man:new_keybind("Manual Left",  "Hold", "X")
+local cfg_man_right      = sec_man:new_keybind("Manual Right", "Hold", "C")
+local cfg_man_back       = sec_man:new_keybind("Manual Back",  "Hold", "Z")
+
+-- ============================================================
+--  CONFIG: DEFENSE
+-- ============================================================
+local cfg_legit_check    = sec_def:new_toggle("Legit Check (No Visuals)", true)
+local cfg_panic          = sec_def:new_toggle("Panic Mode", true)
+local cfg_panic_cone     = sec_def:new_slider("Panic Cone (°)", 5, 90, 30, 0, "°")
+local cfg_panic_ext      = sec_def:new_slider("Panic Body Lean", 0, 100, 60, 0, "%")
+local cfg_panic_burst    = sec_def:new_toggle("Panic Unchoke", true)
+local cfg_fake_lag       = sec_def:new_toggle("Fake Lag", true)
+local cfg_fake_lag_limit = sec_def:new_slider("Choke Limit", 0, 14, 10, 0, "t")
+local cfg_fake_lag_var   = sec_def:new_slider("Choke Variance", 0, 100, 60, 0, "%")
+local cfg_show_fake      = sec_def:new_toggle("Show Fake", false)
+
+-- ============================================================
+--  CONFIG: RESOLVER
+-- ============================================================
+local cfg_res_enabled   = sec_res:new_toggle("Enable Resolver", true)
+local cfg_res_smart_baim= sec_res:new_toggle("Smart BAIM on Fail", true)
+local cfg_res_aggressive= sec_res:new_toggle("Aggressive Sweep", false)
+local cfg_res_learn     = sec_res:new_toggle("Learn From Misses", true)
+local cfg_res_min_conf  = sec_res:new_slider("Min Confidence", 0, 100, 40, 0, "%")
+local cfg_res_lby_weight= sec_res:new_slider("LBY Prior Weight", 0, 100, 60, 0, "%")
+local cfg_res_vis_weight= sec_res:new_slider("Visual Weight", 0, 100, 40, 0, "%")
+local cfg_res_learn_rate= sec_res:new_slider("Learn Rate", 1, 100, 35, 0, "%")
+local cfg_res_reset     = sec_res:new_button("Reset Learning", function()
+    RES = {}
+    add_log("Resolver learning reset", Color3.fromRGB(255, 200, 80))
+end)
+
+-- ============================================================
+--  CONFIG: VISUALS
+-- ============================================================
+local cfg_hud            = sec_vis:new_toggle("Status HUD", true)
+local cfg_target_hud     = sec_vis:new_toggle("Target HUD (ESP)", true)
+local cfg_logger         = sec_vis:new_toggle("Event Logger", true)
+local cfg_log_max        = sec_vis:new_slider("Max Logs", 1, 10, 5, 0, "")
+
+-- ============================================================
+--  CONFIG: PERSISTENCE
+-- ============================================================
+local cfg_save  = sec_cfg:new_button("Save Config",  function() save_config() end)
+local cfg_load  = sec_cfg:new_button("Load Config",  function() load_config() end)
+local cfg_reset = sec_cfg:new_button("Reset All",    function() reset_all() end)
+
+-- ============================================================
+--  STATE & SAFE INIT
+-- ============================================================
+local S = {
+    spin_angle = 0, jitter_dir = false, next_jitter_t = 0,
+    lby_target = 0, lby_side = false, lby_phase = false,
+    desync_side = false, was_shifting = false,
+    dt_state = 0, dt_state_since = 0, dt_last_flick = 0,
+    dt_side = false, dt_was_shifting = false, dt_yaw_offset_active = false,
+    manual_dir = nil, copy_yaw = nil, copy_pitch = nil, copy_desync = false,
+    panic_active = false, legit_mode = false, fs_locked = false, fs_locked_yaw = nil,
+    cur_base_yaw = 180, cur_jitter = 0, cur_pitch = -89,
+    last_lean = 0,
+    
+    fs_yaw = nil, fs_cover_count = 0, fs_last_tick = 0,
+    res_last_tick = 0,
+    hud_last_tick = 0,
+    pred_last_tick = 0,
+    
+    was_alive = false,
+    startup_frames = 0,
+    owner = "AA",
+    hud = nil,
+}
+
+local RES = {}
+local LOGS = {}
+local DT_IDLE, DT_FLICKING, DT_COOLDOWN = 0, 1, 2
+local DT_COOLDOWN_TIME = 0.25
+local DT_MIN_INTERVAL  = 0.008
+
+local function now()   return globals.realtime() end
+local function tickn() return globals.tickcount() end
+
+function reset_jitter()
+    S.spin_angle = 0; S.jitter_dir = false; S.next_jitter_t = 0
+end
+
+function add_log(msg, col)
+    table.insert(LOGS, 1, { text = msg, color = col or Color3.fromRGB(220, 220, 230), time = now() })
+    local max_l = cfg_log_max and cfg_log_max:get() or 5
+    while #LOGS > max_l do table.remove(LOGS) end
+end
+
+-- ============================================================
+--  SAFE HELPERS
+-- ============================================================
+local function local_alive()
+    local lp = entity.get_local_player()
+    if not lp then return false end
+    local ok, alive = pcall(function() return entity.is_alive(lp) end)
+    if not ok then return false end
+    local ok2, head = pcall(function() return entity.get_player_hitbox_position(lp, "head") end)
+    return alive and ok2 and head ~= nil
+end
+
+local function on_respawn()
+    S.spin_angle = 0; S.jitter_dir = false; S.next_jitter_t = 0
+    S.lby_target = 0; S.lby_side = false; S.lby_phase = false
+    S.desync_side = false; S.was_shifting = false
+    S.dt_state = DT_IDLE; S.dt_state_since = 0; S.dt_last_flick = 0
+    S.dt_side = false; S.dt_was_shifting = false; S.dt_yaw_offset_active = false
+    S.manual_dir = nil; S.panic_active = false; S.last_lean = 0
+    S.copy_yaw = nil; S.copy_pitch = nil; S.fs_locked = false; S.fs_locked_yaw = nil
+    S.fs_yaw = nil; S.fs_cover_count = 0
+    
+    pcall(function() aa.reset() end)
+    pcall(function() aa.override_yaw_offset(nil) end)
+    pcall(function() aa.override_pitch(nil) end)
+    pcall(function() aa.override_fake_lag(false) end)
+    pcall(function() rage.override_force_baim(false) end)
+    add_log("Player Respawned - AA Reset", Color3.fromRGB(255, 255, 255))
+end
+
+local function get_base_yaw()
+    local m = cfg_yaw_base:get()
+    if m == "Backward" then return 180 end
+    if m == "Sideways" then return 90  end
+    if m == "Forward"  then return 0   end
+    return cfg_yaw_custom:get()
+end
+
+local function get_base_pitch()
+    local m = cfg_pitch_mode:get()
+    if m == "Down" then return -89 end
+    if m == "Up"   then return  89 end
+    if m == "Zero" then return   0 end
+    return cfg_pitch_custom:get()
+end
+
+local function key_held(kb)
+    local v = kb:get()
+    if type(v) == "boolean" then return v end
+    if kb.get_state then
+        local ok, s = pcall(function() return kb:get_state() end)
+        if ok and type(s) == "boolean" then return s end
+    end
+    return false
+end
+
+local function has_los(a, b)
+    local ok, frac = pcall(function() return trace.line(a, b) end)
+    return ok and frac >= 1.0
+end
+
+local function norm_deg(a)
+    a = a % 360
+    if a >= 180 then a = a - 360 end
+    return a
+end
+
+local function ang_dist(a, b)
+    local d = math.abs(norm_deg(a) - norm_deg(b))
+    if d > 180 then d = 360 - d end
+    return d
+end
+
+local function yaw_to_dir(yaw_deg)
+    local r = math.rad(yaw_deg)
+    return Vector3.new(math.sin(r), 0, math.cos(r))
+end
+
+-- ============================================================
+--  LEGIT CHECK & ADVANCED JITTER
+-- ============================================================
+local function check_legit_mode()
+    if not cfg_legit_check:get() then S.legit_mode = false; return end
+    local lp = entity.get_local_player()
+    local my_head = entity.get_player_hitbox_position(lp, "head")
+    local eye = client.eye_position()
+    if not my_head or not eye then S.legit_mode = false; return end
+
+    for _, ent in ipairs(entity.get_enemies()) do
+        if entity.is_alive(ent) then
+            local their_eye = entity.get_player_hitbox_position(ent, "head")
+            if their_eye and has_los(eye, their_eye) and has_los(their_eye, my_head) then
+                S.legit_mode = false
+                return
+            end
+        end
+    end
+    S.legit_mode = true
+end
+
+local function compute_jitter()
+    local mode = cfg_jitter_mode:get()
+    local amt  = cfg_jitter_amt:get()
+    
+    if cfg_wep_enabled:get() then
+        local wep = client.get_weapon()
+        if wep and wep.type then
+            if wep.type == "SniperRifle" then amt = amt + cfg_wep_sniper:get()
+            elseif wep.type == "SubMachineGun" or wep.type == "MachineGun" then amt = amt + cfg_wep_auto:get()
+            elseif wep.type == "Pistol" or wep.type == "Revolver" then amt = amt + cfg_wep_pistol:get() end
+        end
+    end
+
+    if mode == "Off" then return 0 end
+    if mode == "Tick Jitter" then 
+        S.jitter_dir = not S.jitter_dir
+        return S.jitter_dir and amt or -amt 
+    end
+    if mode == "Irregular" then
+        if tickn() >= S.next_jitter_t then
+            S.jitter_dir = not S.jitter_dir
+            local seed = tickn() + (entity.get_player_slot(entity.get_local_player()) or 0)
+            S.next_jitter_t = tickn() + (seed % 4) + 1
+        end
+        local scale = 0.5 + math.random() * 0.5
+        return S.jitter_dir and (amt * scale) or -(amt * scale)
+    end
+    if mode == "Desync-Synced" then return S.desync_side and amt or -amt end
+    if mode == "Controlled Random" then
+        local base = S.desync_side and amt or -amt
+        return base + (math.random() * 15 - 7.5)
+    end
+    if mode == "Taser" then
+        if tickn() % 2 == 0 then return amt * 0.4 else return -amt * 0.4 end
+    end
+    if mode == "Sine Wave" then
+        local dt = globals.frametime()
+        S.spin_angle = (S.spin_angle + cfg_jitter_speed:get() * dt) % 360
+        return math.sin(math.rad(S.spin_angle)) * amt
+    end
+    if mode == "Spin" then
+        local dt = globals.frametime()
+        S.spin_angle = (S.spin_angle + cfg_jitter_speed:get() * dt) % 360
+        return S.spin_angle
+    end
+    if mode == "5-Way" then
+        S.spin_angle = (S.spin_angle + 1) % 5
+        local steps = { -amt, -amt/2, 0, amt/2, amt }
+        return steps[math.floor(S.spin_angle) + 1] or 0
+    end
+    if mode == "Random" then return (math.random() * 2 - 1) * amt end
+    return 0
+end
+
+-- ============================================================
+--  DESYNC & LBY
+-- ============================================================
+local function tick_desync_side()
+    if cfg_copy_enabled:get() and cfg_copy_desync:get() and S.copy_yaw then
+        S.desync_side = S.copy_desync
+        return
+    end
+
+    local mode = cfg_inverter:get()
+    if mode == "Random Per Shift" then
+        local shifting = rage.is_double_tap_shifting()
+        if shifting and not S.was_shifting then S.desync_side = math.random() > 0.5 end
+        S.was_shifting = shifting
+    elseif mode == "Right" then S.desync_side = true
+    elseif mode == "Left" then S.desync_side = false
+    elseif mode == "LBY-Only" then S.desync_side = S.lby_side
+    elseif mode == "Phase-Shifted" then S.desync_side = S.lby_phase 
+    elseif mode == "Manual Phase" then
+        if key_held(cfg_man_phase) then S.desync_side = not S.desync_side end
+    end
+end
+
+local function tick_lby()
+    if not cfg_lby_breaker:get() or not cfg_desync:get() then return end
+    if now() >= S.lby_target then
+        S.lby_side = not S.lby_side
+        if not S.lby_side then S.lby_phase = not S.lby_phase end
+        local mn = cfg_lby_min:get() / 1000
+        local mx = cfg_lby_max:get() / 1000
+        if mx < mn then mx = mn end
+        S.lby_target = now() + (mn + math.random() * (mx - mn))
+    end
+end
+
+local function apply_desync(skip_extended)
+    aa.override_body_yaw(cfg_desync:get())
+    aa.override_inverter(S.desync_side)
+    
+    local dl, dr = cfg_desync_left:get(), cfg_desync_right:get()
+    if cfg_wep_desync:get() then
+        local wep = client.get_weapon()
+        if wep and wep.type == "SniperRifle" then
+            dl = math.min(dl, 58); dr = math.min(dr, 58)
+        end
+    end
+    
+    aa.override_desync_limits(math.clamp(dl, 0, 86), math.clamp(dr, 0, 86))
+    if not skip_extended then
+        local twist = cfg_twist:get()
+        if twist > 0 then aa.override_extended_angles(S.desync_side and twist or -twist)
+        else aa.override_extended_angles(nil) end
+    end
+end
+
+-- ============================================================
+--  AUTO-COPY & FREESTANDING
+-- ============================================================
+local function update_copy_target()
+    if not cfg_copy_enabled:get() then S.copy_yaw = nil; S.copy_pitch = nil; return end
+    local target_ent = nil
+    local mode = cfg_copy_target:get()
+    
+    if mode == "Crosshair" then
+        local tgt = rage.get_target()
+        if tgt and tgt.player then target_ent = tgt.player end
+    elseif mode == "Closest Enemy" then
+        local my_pos = entity.get_player_position(entity.get_local_player())
+        local closest = math.huge
+        for _, ent in ipairs(entity.get_enemies()) do
+            if entity.is_alive(ent) then
+                local pos = entity.get_player_position(ent)
+                if pos and my_pos then
+                    local d = (pos - my_pos).Magnitude
+                    if d < closest then closest = d; target_ent = ent end
+                end
+            end
+        end
+    elseif mode == "Best Player" then
+        for _, ent in ipairs(entity.get_enemies()) do
+            if entity.is_alive(ent) then target_ent = ent break end
+        end
+    end
+    
+    if target_ent then
+        local ok_yaw, eye_yaw = pcall(function() return entity.get_prop(target_ent, "eye_angles_y") end)
+        local ok_pitch, eye_pitch = pcall(function() return entity.get_prop(target_ent, "eye_angles_x") end)
+        
+        if ok_yaw and eye_yaw then
+            S.copy_yaw = eye_yaw
+            if cfg_copy_reverse:get() then S.copy_yaw = S.copy_yaw + 180 end
+        end
+        if ok_pitch and eye_pitch and cfg_copy_pitch:get() then S.copy_pitch = eye_pitch
+        else S.copy_pitch = nil end
+    else S.copy_yaw = nil; S.copy_pitch = nil end
+end
+
+local function compute_freestanding_yaw()
+    local lp = entity.get_local_player()
+    if not lp then return nil end
+    local my_pos = entity.get_player_position(lp)
+    if not my_pos then return nil end
+
+    local radius = cfg_fs_radius:get()
+    local threats = {}
+    
+    for _, ent in ipairs(entity.get_enemies()) do
+        if entity.is_alive(ent) then
+            local ent_pos = entity.get_player_position(ent)
+            local eye = entity.get_player_hitbox_position(ent, "head")
+            if ent_pos and eye and (ent_pos - my_pos).Magnitude <= radius then
+                threats[#threats + 1] = { eye = eye, dist = (ent_pos - my_pos).Magnitude }
+            end
+        end
+    end
+    
+    if #threats == 0 then return nil end
+    table.sort(threats, function(a, b) return a.dist < b.dist end)
+    if #threats > 3 then for i = #threats, 4, -1 do threats[i] = nil end end
+
+    local ok, info = pcall(function() return aa.get_info() end)
+    if not ok or not info or not info.server_head_pos then return nil end
+    local server_head = info.server_head_pos
+
+    local step = cfg_fs_steps:get()
+    local best_score, best_yaw, best_blocked = -1, nil, 0
+    
+    for yaw = -180, 180 - step, step do
+        local blocked = 0
+        local nearest = math.huge
+        local offset = yaw_to_dir(yaw) * 2
+        local sim_head = server_head + offset
+        
+        for _, t in ipairs(threats) do
+            local frac = trace.line(sim_head, t.eye)
+            local is_blocked = false
+            if cfg_fs_mode:get() == "Closest Cover" then
+                if frac < 1.0 then is_blocked = true end
+            else
+                if frac >= 1.0 then is_blocked = true end 
+            end
+            
+            if is_blocked then
+                blocked = blocked + 1
+                local d = frac * (sim_head - t.eye).Magnitude
+                if d < nearest then nearest = d end
+            end
+        end
+        
+        local score = blocked * 100
+        if cfg_fs_prefer_near:get() and blocked > 0 then
+            score = score + math.max(0, 200 - nearest) * 0.3
+        end
+        if score > best_score then best_score, best_yaw, best_blocked = score, yaw, blocked end
+    end
+    
+    S.fs_cover_count = best_blocked
+    return best_yaw
+end
+
+local function freestanding_should_run()
+    if not cfg_fs_enabled:get() or S.manual_dir then return false end
+    if key_held(cfg_fs_key) or S.fs_locked then return true end
+    return false
+end
+
+-- ============================================================
+--  MANUAL, PANIC & DT
+-- ============================================================
+local function tick_manual()
+    if not cfg_manual_enabled:get() then S.manual_dir = nil; return end
+    if key_held(cfg_man_left) then S.manual_dir = "Left" return end
+    if key_held(cfg_man_right) then S.manual_dir = "Right" return end
+    if key_held(cfg_man_back) then S.manual_dir = "Back" return end
+    S.manual_dir = nil
+end
+
+local function enemy_preaiming_us()
+    if not cfg_panic:get() then return false end
+    local lp = entity.get_local_player()
+    if not lp then return false end
+    local my_head = entity.get_player_hitbox_position(lp, "head")
+    if not my_head then return false end
+    local eye = client.eye_position()
+
+    local closest, closest_dist = nil, math.huge
+    for _, ent in ipairs(entity.get_enemies()) do
+        if entity.is_alive(ent) then
+            local their_eye = entity.get_player_hitbox_position(ent, "head")
+            if their_eye and has_los(eye, their_eye) then
+                local d = (their_eye - eye).Magnitude
+                if d < closest_dist then closest, closest_dist = { ent = ent, eye = their_eye }, d end
+            end
+        end
+    end
+    if not closest then return false end
+
+    local cone = math.cos(math.rad(math.min(cfg_panic_cone:get() * math.clamp(500/math.max(closest_dist,1), 0.5, 2.0), 89)))
+    if has_los(closest.eye, my_head) then
+        local to_me = (my_head - closest.eye)
+        local mag = to_me.Magnitude
+        if mag > 0.1 then
+            to_me = to_me / mag
+            local p, y = entity.get_player_angles_deg(closest.ent)
+            if p and y then
+                local y_r, p_r = math.rad(y), math.rad(p)
+                local fwd = Vector3.new(math.cos(p_r)*math.cos(y_r), math.cos(p_r)*math.sin(y_r), -math.sin(p_r))
+                if fwd:Dot(to_me) >= cone then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function dt_tick()
+    if not cfg_dt_enabled:get() then S.dt_state = DT_IDLE; S.dt_was_shifting = false; return false end
+    local shifting = rage.is_double_tap_shifting()
+    if S.dt_was_shifting and not shifting and S.dt_state == DT_FLICKING then
+        if cfg_dt_unchoke:get() then pcall(function() aa.unchoke() end) end
+        S.dt_state = DT_COOLDOWN; S.dt_state_since = now()
+    end
+    S.dt_was_shifting = shifting
+    if S.dt_state == DT_COOLDOWN and now() - S.dt_state_since >= DT_COOLDOWN_TIME then S.dt_state = DT_IDLE end
+    if S.dt_state == DT_IDLE and shifting and key_held(cfg_dt_key) then S.dt_state = DT_FLICKING; S.dt_last_flick = 0 end
+    if S.dt_state == DT_FLICKING then
+        if now() - S.dt_last_flick >= math.max(cfg_dt_interval:get()/1000, DT_MIN_INTERVAL) then
+            local mode = cfg_dt_pattern:get()
+            if mode == "Left Only" then S.dt_side = false
+            elseif mode == "Right Only" then S.dt_side = true
+            elseif mode == "Random" then S.dt_side = math.random() > 0.5
+            else S.dt_side = not S.dt_side end
+            S.dt_last_flick = now()
+        end
+        return true
+    end
+    return false
+end
+
+-- ============================================================
+--  PREDICTION ENGINE
+-- ============================================================
+local function apply_prediction()
+    if not cfg_pred_enabled:get() then return end
+    local tgt = rage.get_target()
+    if tgt and tgt.player then
+        local vel = entity.get_player_velocity(tgt.player)
+        local ping = (client.latency() * 1000) + cfg_pred_ping:get()
+        if vel then
+            local time_sec = ping / 1000
+            local predict_offset = vel * time_sec
+            
+            local slot = entity.get_player_slot(tgt.player)
+            if slot then
+                pcall(function()
+                    plist.set(slot, "High priority", true)
+                    local base_yaw = math.atan2(predict_offset.Y, predict_offset.X) * (180 / math.pi)
+                    plist.set(slot, "Force body yaw value", base_yaw)
+                end)
+            end
+        end
+    end
+end
+
+-- ============================================================
+--  ANGLE WRITER
+-- ============================================================
+local function write_angles(dt_owns, panic, fs_yaw)
+    if S.legit_mode then
+        aa.override_pitch(0)
+        aa.override_yaw(0, "world")
+        aa.override_body_yaw(false)
+        return
+    end
+
+    local pitch = S.cur_pitch
+    if S.copy_pitch then pitch = S.copy_pitch end
+    if dt_owns and cfg_dt_pitch:get() > 0 then pitch = S.dt_side and cfg_dt_pitch:get() or -cfg_dt_pitch:get() end
+    aa.override_pitch(pitch)
+
+    local frame = fs_yaw and "world" or "camera"
+    if dt_owns then
+        aa.override_yaw(S.cur_base_yaw + S.cur_jitter, frame)
+        if cfg_dt_yaw:get() > 0 then
+            aa.override_yaw_offset(S.dt_side and cfg_dt_yaw:get() or -cfg_dt_yaw:get())
+            S.dt_yaw_offset_active = true
+        end
+    elseif fs_yaw then
+        aa.override_yaw(fs_yaw + S.cur_jitter, "world")
+        if S.dt_yaw_offset_active then aa.override_yaw_offset(0); S.dt_yaw_offset_active = false end
+    elseif S.manual_dir then
+        local d = S.cur_base_yaw
+        if S.manual_dir == "Left" then d = -90 elseif S.manual_dir == "Right" then d = 90 elseif S.manual_dir == "Back" then d = 180 end
+        aa.override_yaw(d, frame)
+        if S.dt_yaw_offset_active then aa.override_yaw_offset(0); S.dt_yaw_offset_active = false end
+    elseif S.copy_yaw then
+        aa.override_yaw(S.copy_yaw, "world")
+        if S.dt_yaw_offset_active then aa.override_yaw_offset(0); S.dt_yaw_offset_active = false end
+    else
+        aa.override_yaw(S.cur_base_yaw + S.cur_jitter, frame)
+        if S.dt_yaw_offset_active then aa.override_yaw_offset(0); S.dt_yaw_offset_active = false end
+    end
+
+    local target_lean = 0
+    if panic then
+        target_lean = (S.desync_side and 1 or -1) * cfg_panic_ext:get() * math.clamp((45 - cfg_panic_cone:get())/40, 0.5, 1.5)
+    else
+        local twist = cfg_twist:get()
+        if twist > 0 then target_lean = (S.desync_side and 1 or -1) * twist end
+    end
+    if math.abs(target_lean - S.last_lean) > 5 or target_lean == 0 then
+        aa.override_extended_angles(target_lean ~= 0 and target_lean or nil)
+        S.last_lean = target_lean
+    end
+end
+
+-- ============================================================
+--  ISOLATED RESOLVER + SMART BAIM
+-- ============================================================
+local function res_state(slot)
+    if not RES[slot] then RES[slot] = { misses_since_hit=0, confidence=0, current_guess=nil, sweep_index=0, last_hit_yaw=nil } end
+    return RES[slot]
+end
+
+local function apply_resolver()
+    if not cfg_res_enabled:get() or not plist or not plist.set then return end
+    if tickn() - S.res_last_tick < 15 then return end
+    S.res_last_tick = tickn()
+
+    for _, ent in ipairs(entity.get_enemies()) do
+        if entity.is_alive(ent) then
+            local slot = entity.get_player_slot(ent)
+            if slot then
+                pcall(function()
+                    local st = res_state(slot)
+                    local cands = {}
+                    local function add(y, b) if y then cands[#cands+1] = { yaw=norm_deg(y), score=b or 50 } end end
+                    
+                    local ok1, eye = pcall(function() return entity.get_prop(ent, "eye_angles_y") end)
+                    local ok2, lby = pcall(function() return entity.get_player_lby_deg(ent) end)
+                    local anim = entity.get_anim_state and entity.get_anim_state(ent) or {}
+                    
+                    if ok1 and eye then
+                        add(eye, 25); add(eye-58, 55); add(eye+58, 55)
+                        add(eye-86, 40); add(eye+86, 40)
+                    end
+                    if ok2 and lby then add(lby, 60); add(lby+30, 65); add(lby-30, 65) end
+                    if anim.goal_feet_yaw then add(anim.goal_feet_yaw, 55) end
+                    
+                    if st.last_hit_yaw then add(st.last_hit_yaw, 80); add(st.last_hit_yaw-15, 55); add(st.last_hit_yaw+15, 55) end
+                    if cfg_res_aggressive:get() then for i=0,7 do add(i*45, 30) end end
+                    
+                    local dedup = {}
+                    for _, c in ipairs(cands) do
+                        local merged = false
+                        for _, d in ipairs(dedup) do if ang_dist(c.yaw, d.yaw) < 10 then if c.score > d.score then d.score = c.score end merged = true break end end
+                        if not merged then dedup[#dedup+1] = c end
+                    end
+                    
+                    table.sort(dedup, function(a,b) return a.score > b.score end)
+                    local best = dedup[1]
+                    local conf = best and best.score or 0
+                    
+                    if conf < cfg_res_min_conf:get() then
+                        st.sweep_index = (st.sweep_index + 1) % 8
+                        st.current_guess = st.sweep_index * 45
+                    else
+                        st.current_guess = best.yaw
+                    end
+                    st.confidence = conf
+                    
+                    if st.current_guess and conf >= cfg_res_min_conf:get() then
+                        plist.set(slot, "Force body yaw", true)
+                        plist.set(slot, "Force body yaw value", st.current_guess)
+                    else
+                        plist.set(slot, "Force body yaw", false)
+                    end
+
+                    if cfg_res_smart_baim:get() and conf < 30 then
+                        pcall(function() rage.override_hitboxes({ "chest", "pelvis" }) end)
+                        pcall(function() rage.override_force_baim(true) end)
+                    else
+                        pcall(function() rage.override_force_baim(false) end)
+                    end
+                end)
+            end
+        end
+    end
+end
+
+-- ============================================================
+--  EVENT CALLBACKS
+-- ============================================================
+client.set_event_callback("aim_hit", function(e)
+    if not cfg_res_enabled:get() or not e.target then return end
+    local st = res_state(e.target)
+    st.last_hit_yaw = e.resolved_yaw or st.current_guess
+    st.misses_since_hit = 0
+    
+    local p_name = entity.get_player_name and entity.get_player_name(e.target) or tostring(e.target)
+    add_log(string.format("Hit %s [%s] - %d dmg", p_name, e.hitbox or "head", e.damage or 0), Color3.fromRGB(80, 220, 120))
+end)
+
+client.set_event_callback("aim_miss", function(e)
+    if not cfg_res_enabled:get() or not cfg_res_learn:get() or e.reason ~= "resolver" or not e.target then return end
+    local st = res_state(e.target)
+    st.misses_since_hit = st.misses_since_hit + 1
+    
+    local p_name = entity.get_player_name and entity.get_player_name(e.target) or tostring(e.target)
+    add_log(string.format("Missed %s [%s]", p_name, e.reason or "unknown"), Color3.fromRGB(220, 80, 80))
+
+    if cfg_dt_enabled:get() and cfg_dt_on_miss:get() then
+        if rage.is_double_tap_charged() then
+            rage.shift_ticks(1, true)
+            add_log("Auto-Shifted on Miss!", Color3.fromRGB(120, 200, 255))
+        end
+    end
+end)
+
+-- ============================================================
+--  MASTER TICK
+-- ============================================================
+local function master_tick()
+    local alive = local_alive()
+    if alive and not S.was_alive then on_respawn() end
+    S.was_alive = alive
+
+    if not cfg_enabled:get() then pcall(function() aa.reset() end) return end
+    if not alive then return end
+
+    if key_held(cfg_fs_lock_key) then
+        if not S.fs_locked and S.fs_yaw then
+            S.fs_locked = true
+            S.fs_locked_yaw = S.fs_yaw
+            add_log("Freestanding Locked!", Color3.fromRGB(100, 220, 160))
+        end
+    else
+        if S.fs_locked then
+            S.fs_locked = false
+            add_log("Freestanding Unlocked.", Color3.fromRGB(200, 200, 200))
+        end
+    end
+
+    check_legit_mode()
+    if tickn() - S.res_last_tick > 5 then update_copy_target() end
+
+    S.cur_base_yaw = get_base_yaw()
+    S.cur_jitter   = compute_jitter()
+    S.cur_pitch    = get_base_pitch()
+
+    tick_desync_side()
+    tick_lby()
+    tick_manual()
+
+    local dt_owns = dt_tick()
+    
+    apply_prediction()
+    apply_resolver()
+
+    local panic = false
+    if not dt_owns and not S.legit_mode then panic = enemy_preaiming_us() end
+    S.panic_active = panic
+
+    local fs_yaw = nil
+    if freestanding_should_run() and not dt_owns and not S.copy_yaw and not S.legit_mode then
+        if S.fs_locked then
+            fs_yaw = S.fs_locked_yaw
+        else
+            if tickn() - S.fs_last_tick > 20 then
+                S.fs_yaw = compute_freestanding_yaw()
+                S.fs_last_tick = tickn()
+            end
+            fs_yaw = S.fs_yaw
+        end
+    else
+        S.fs_yaw = nil
+    end
+
+    apply_desync(panic)
+    write_angles(dt_owns, panic, fs_yaw)
+
+    pcall(function()
+        aa.override_fake_lag(cfg_fake_lag:get())
+        if cfg_fake_lag:get() then
+            aa.override_fake_lag_limit(cfg_fake_lag_limit:get())
+            aa.override_fake_lag_variability(cfg_fake_lag_var:get())
+        end
+        aa.override_show_fake(cfg_show_fake:get())
+    end)
+
+    if S.legit_mode then S.owner = "LEGIT"
+    elseif dt_owns then S.owner = "DT"
+    elseif S.manual_dir then S.owner = "MANUAL"
+    elseif S.copy_yaw then S.owner = "COPY"
+    elseif fs_yaw then S.owner = "FREESTAND"
+    elseif panic then S.owner = "PANIC"
+    else S.owner = "AA" end
+end
+
+-- ============================================================
+--  UI RENDERER
+-- ============================================================
+local OWNER_COLORS = { AA=Color3.fromRGB(180,80,255), DT=Color3.fromRGB(120,200,255), PANIC=Color3.fromRGB(255,60,60), MANUAL=Color3.fromRGB(255,200,80), FREESTAND=Color3.fromRGB(100,220,160), COPY=Color3.fromRGB(220,100,220), LEGIT=Color3.fromRGB(200, 200, 200) }
+local HUD, THUD, LOGHUD, PRED_BOX = nil, nil, nil, nil
+
+local function create_text(x, y, text, size, center)
+    local t = Drawing.new("Text")
+    t.Text = text
+    t.Size = size or 14
+    t.Font = Drawing.Fonts.Plex
+    t.Outline = true
+    t.Center = center or false
+    t.Position = Vector2.new(x, y)
+    t.Color = Color3.fromRGB(220,220,230)
+    t.Visible = true
+    return t
+end
+
+local function build_hud()
+    local bg = Drawing.new("Square")
+    bg.Size = Vector2.new(260, 170)
+    bg.Position = Vector2.new(20, 200)
+    bg.Color = Color3.fromRGB(14,14,18)
+    bg.Filled = true
+    bg.Visible = true
+
+    local bar = Drawing.new("Square")
+    bar.Size = Vector2.new(3, 170)
+    bar.Position = Vector2.new(20, 200)
+    bar.Color = Color3.fromRGB(180,80,255)
+    bar.Filled = true
+    bar.Visible = true
+
+    local div1 = Drawing.new("Square")
+    div1.Size = Vector2.new(240, 1)
+    div1.Position = Vector2.new(30, 228)
+    div1.Color = Color3.fromRGB(60,60,70)
+    div1.Filled = true
+    div1.Visible = true
+
+    local div2 = Drawing.new("Square")
+    div2.Size = Vector2.new(240, 1)
+    div2.Position = Vector2.new(30, 334)
+    div2.Color = Color3.fromRGB(60,60,70)
+    div2.Filled = true
+    div2.Visible = true
+
+    HUD = {
+        bg = bg, bar = bar, div1 = div1, div2 = div2,
+        title   = create_text(32, 206, "WRAITH ULTIMATE", 16),
+        version = create_text(232, 208, "v8.5", 12),
+        s_preset= create_text(32, 234, "Preset"), v_preset= create_text(160, 234, "-"),
+        s_owner = create_text(32, 250, "Owner"),  v_owner = create_text(160, 250, "-"),
+        s_yaw   = create_text(32, 266, "Yaw"),    v_yaw   = create_text(160, 266, "-"),
+        s_dt    = create_text(32, 282, "DT"),     v_dt    = create_text(160, 282, "-"),
+        s_fs    = create_text(32, 298, "Cover"),  v_fs    = create_text(160, 298, "-"),
+        s_panic = create_text(32, 314, "Panic"),  v_panic = create_text(160, 314, "-"),
+        s_res   = create_text(32, 340, "Resolver"),v_res   = create_text(160, 340, "-"),
+        s_guess = create_text(32, 356, "Guess"),  v_guess = create_text(160, 356, "-"),
+    }
+end
+
+local function build_thud()
+    THUD = {
+        name = create_text(0, 0, "Target Name", 16, true),
+        hp   = create_text(0, 18, "100 HP", 14, true),
+        res  = create_text(0, 34, "Res: 58°", 14, true),
+    }
+    PRED_BOX = Drawing.new("Square")
+    PRED_BOX.Size = Vector2.new(20, 20)
+    PRED_BOX.Color = Color3.fromRGB(255, 255, 0)
+    PRED_BOX.Thickness = 1
+    PRED_BOX.Filled = false
+    PRED_BOX.Visible = false
+end
+
+local function build_loghud()
+    LOGHUD = {}
+    local max_l = cfg_log_max and cfg_log_max:get() or 5
+    for i = 1, max_l do
+        LOGHUD[i] = create_text(20, 380 + (i * 16), "", 14)
+    end
+end
+
+local function update_ui()
+    local typing = client.is_typing and client.is_typing()
+    
+    if not cfg_hud:get() or typing then
+        if HUD then for _, d in pairs(HUD) do d.Visible = false end end
+    else
+        if tickn() - S.hud_last_tick >= 12 then
+            S.hud_last_tick = tickn()
+            if not HUD then build_hud() end
+            for _, d in pairs(HUD) do d.Visible = true end
+
+            local real_yaw = 0
+            local ok, info = pcall(function() return aa.get_info() end)
+            if ok and info and info.real_yaw then real_yaw = info.real_yaw end
+            
+            local charge = 0
+            if rage.get_double_tap_charge then
+                local okc, v = pcall(rage.get_double_tap_charge)
+                if okc then charge = v end
+            end
+
+            local dt_name = ({[0]="idle",[1]="flick",[2]="cool"})[S.dt_state] or "?"
+            local owner_c = OWNER_COLORS[S.owner] or Color3.fromRGB(220,220,230)
+
+            HUD.v_preset.Text = tostring(cfg_preset:get())
+            HUD.v_owner.Text  = S.owner
+            HUD.v_owner.Color = owner_c
+            HUD.bar.Color     = owner_c
+            HUD.v_yaw.Text    = cfg_debug:get() and string.format("%.0f° + %.0f°", S.cur_base_yaw, S.cur_jitter) or string.format("%.0f°", real_yaw)
+            
+            HUD.v_dt.Text = cfg_dt_enabled:get() and string.format("%s %d/14", dt_name, charge) or "off"
+            HUD.v_dt.Color = cfg_dt_enabled:get() and Color3.fromRGB(220,220,230) or Color3.fromRGB(90,90,100)
+            
+            HUD.v_fs.Text = cfg_fs_enabled:get() and (S.fs_locked and "LOCKED" or string.format("%d blocked", S.fs_cover_count)) or "off"
+            HUD.v_fs.Color = cfg_fs_enabled:get() and Color3.fromRGB(220,220,230) or Color3.fromRGB(90,90,100)
+            
+            HUD.v_panic.Text = S.panic_active and "YES" or "no"
+            if S.panic_active then HUD.v_panic.Color = Color3.fromRGB(255,120,120) else HUD.v_panic.Color = Color3.fromRGB(220,220,230) end
+
+            if cfg_res_enabled:get() then
+                local best_conf, best_guess = 0, nil
+                for _, ent in ipairs(entity.get_enemies()) do
+                    if entity.is_alive(ent) then
+                        local slot = entity.get_player_slot(ent)
+                        if slot and RES[slot] and (RES[slot].confidence or 0) > best_conf then
+                            best_conf, best_guess = RES[slot].confidence, RES[slot].current_guess
+                        end
+                    end
+                end
+                HUD.v_res.Text = string.format("%.0f%%", best_conf)
+                HUD.v_res.Color = best_conf >= 70 and Color3.fromRGB(80, 220, 120) or best_conf >= 40 and Color3.fromRGB(220, 200, 80) or Color3.fromRGB(220, 80, 80)
+                HUD.v_guess.Text = best_guess and string.format("%.0f°", best_guess) or "-"
+            else
+                HUD.v_res.Text = "off"; HUD.v_res.Color = Color3.fromRGB(90,90,100); HUD.v_guess.Text = "-"
+            end
+        end
+    end
+
+    if not cfg_target_hud:get() or typing then
+        if THUD then for _, d in pairs(THUD) do d.Visible = false end end
+        if PRED_BOX then PRED_BOX.Visible = false end
+    else
+        if not THUD then build_thud() end
+        local tgt = rage.get_target()
+        local sw, sh = render.screen_size()
+        local cx, cy = sw / 2, sh / 2
+        
+        if tgt and tgt.player then
+            local ok_name, p_name = pcall(function() return entity.get_player_name(tgt.player) end)
+            if not ok_name then p_name = "Unknown" end
+            
+            local ok_hp, hp = pcall(function() return entity.get_player_health(tgt.player) end)
+            if not ok_hp then hp = 100 end
+            
+            local res_guess = "?"
+            local slot = entity.get_player_slot(tgt.player)
+            if slot and RES[slot] and RES[slot].current_guess then
+                res_guess = string.format("%.0f°", RES[slot].current_guess)
+            end
+
+            THUD.name.Text = string.format("%s", p_name)
+            THUD.hp.Text   = string.format("%d HP", hp)
+            THUD.res.Text  = string.format("Res: %s", res_guess)
+            
+            for _, d in pairs(THUD) do 
+                d.Visible = true 
+                d.Position = Vector2.new(cx, cy + 40 + (d.Position.Y - (THUD.name.Position.Y - 40)))
+            end
+
+            -- Prediction Box
+            if cfg_pred_vis:get() then
+                local vel = entity.get_player_velocity(tgt.player)
+                if vel then
+                    local ping_sec = ((client.latency() * 1000) + cfg_pred_ping:get()) / 1000
+                    local predict_pos = tgt.point + (vel * ping_sec)
+                    local sx, sy, on_screen = render.world_to_screen(predict_pos)
+                    if on_screen then
+                        PRED_BOX.Position = Vector2.new(sx - 10, sy - 10)
+                        PRED_BOX.Visible = true
+                    else
+                        PRED_BOX.Visible = false
+                    end
+                end
+            else
+                PRED_BOX.Visible = false
+            end
+        else
+            for _, d in pairs(THUD) do d.Visible = false end
+            if PRED_BOX then PRED_BOX.Visible = false end
+        end
+    end
+
+    if not cfg_logger:get() or typing then
+        if LOGHUD then for _, d in pairs(LOGHUD) do d.Visible = false end end
+    else
+        if not LOGHUD or #LOGHUD ~= cfg_log_max:get() then build_loghud() end
+        local sw, sh = render.screen_size()
+        local start_y = sh - 100
+        
+        for i, d in pairs(LOGHUD) do
+            if LOGS[i] then
+                d.Text = LOGS[i].text
+                d.Color = LOGS[i].color
+                d.Position = Vector2.new(20, start_y - ((i-1) * 18))
+                d.Visible = true
+            else
+                d.Visible = false
+            end
+        end
+    end
+end
+
+-- ============================================================
+--  HOOKS & CLEANUP
+-- ============================================================
+client.set_event_callback("paint", function()
+    if S.startup_frames < 10 then
+        S.startup_frames = S.startup_frames + 1
+        local ok, err = pcall(master_tick)
+        if not ok then print("[Wraith] startup error: "..tostring(err)) end
+    else
+        master_tick()
+    end
+    pcall(update_ui)
+end)
+
+local function on_unload()
+    pcall(function() aa.reset() end)
+    pcall(function() aa.override_fake_lag(false) end)
+    pcall(function() aa.override_yaw_offset(nil) end)
+    pcall(function() rage.override_force_baim(false) end)
+    if HUD then for _, d in pairs(HUD) do pcall(function() d:Remove() end) end end
+    if THUD then for _, d in pairs(THUD) do pcall(function() d:Remove() end) end end
+    if LOGHUD then for _, d in pairs(LOGHUD) do pcall(function() d:Remove() end) end end
+    if PRED_BOX then pcall(function() PRED_BOX:Remove() end) end
+end
+
+client.set_event_callback("shutdown", on_unload)
+pcall(function() client.set_event_callback("unload", on_unload) end)
+
+-- ============================================================
+--  PRESETS
+-- ============================================================
+local PRESETS = {
+    Default = { yaw="Backward", pitch="Down", desync=true, inverter="Random Per Shift", dl=86, dr=86, jitter="Irregular", jamt=90, jspeed=200, lby=true, lby_min=60, lby_max=250, twist=30, lean=35, fl=true, flimit=10, fvar=60, panic=true, pcone=30, pext=60, pburst=true, dt=false, dt_pat="Alternate", dt_pitch=89, dt_yaw=120, dt_int=30, dt_charge=true, dt_min=12, res=true, res_aggr=false, res_min_conf=40, res_lby_w=60, res_vis_w=40, fs=false, fs_radius=800, fs_steps=30, fs_near=true, pred=false, pred_ping=50, pred_vis=false },
+    Aggressive = { yaw="Backward", pitch="Down", desync=true, inverter="Random Per Shift", dl=86, dr=86, jitter="Random", jamt=120, jspeed=240, lby=true, lby_min=60, lby_max=120, twist=45, lean=45, fl=true, flimit=14, fvar=80, panic=true, pcone=30, pext=70, pburst=true, dt=true, dt_pat="Random", dt_pitch=89, dt_yaw=160, dt_int=20, dt_charge=true, dt_min=14, res=true, res_aggr=true, res_min_conf=30, res_lby_w=50, res_vis_w=60, fs=false, fs_radius=800, fs_steps=30, fs_near=true, pred=true, pred_ping=60, pred_vis=false },
+    Defensive = { yaw="Backward", pitch="Down", desync=true, inverter="Random Per Shift", dl=58, dr=58, jitter="Desync-Synced", jamt=90, jspeed=180, lby=true, lby_min=80, lby_max=300, twist=30, lean=35, fl=true, flimit=10, fvar=60, panic=true, pcone=20, pext=60, pburst=true, dt=true, dt_pat="Alternate", dt_pitch=89, dt_yaw=120, dt_int=35, dt_charge=true, dt_min=12, res=true, res_aggr=false, res_min_conf=50, res_lby_w=70, res_vis_w=30, fs=true, fs_radius=800, fs_steps=30, fs_near=true, pred=true, pred_ping=50, pred_vis=true },
+    ["Low delta"] = { yaw="Backward", pitch="Down", desync=true, inverter="LBY-Only", dl=30, dr=30, jitter="Irregular", jamt=45, jspeed=160, lby=true, lby_min=100, lby_max=250, twist=15, lean=20, fl=true, flimit=6, fvar=40, panic=true, pcone=25, pext=40, pburst=true, dt=false, dt_pat="Alternate", dt_pitch=45, dt_yaw=60, dt_int=50, dt_charge=true, dt_min=12, res=true, res_aggr=false, res_min_conf=50, res_lby_w=60, res_vis_w=40, fs=true, fs_radius=800, fs_steps=30, fs_near=true, pred=true, pred_ping=40, pred_vis=false },
+    Unpredictable = { yaw="Sideways", pitch="Down", desync=true, inverter="Phase-Shifted", dl=86, dr=86, jitter="Random", jamt=160, jspeed=300, lby=true, lby_min=30, lby_max=400, twist=60, lean=50, fl=true, flimit=12, fvar=100, panic=true, pcone=35, pext=80, pburst=true, dt=true, dt_pat="Random", dt_pitch=89, dt_yaw=180, dt_int=15, dt_charge=true, dt_min=14, res=true, res_aggr=true, res_min_conf=25, res_lby_w=40, res_vis_w=70, fs=false, fs_radius=800, fs_steps=30, fs_near=true, pred=true, pred_ping=70, pred_vis=false },
+    Skeet = { yaw="Backward", pitch="Down", desync=true, inverter="Random Per Shift", dl=58, dr=58, jitter="Tick Jitter", jamt=60, jspeed=180, lby=true, lby_min=100, lby_max=150, twist=20, lean=25, fl=true, flimit=8, fvar=25, panic=true, pcone=20, pext=50, pburst=true, dt=true, dt_pat="Alternate", dt_pitch=89, dt_yaw=120, dt_int=35, dt_charge=true, dt_min=12, res=true, res_aggr=false, res_min_conf=45, res_lby_w=65, res_vis_w=35, fs=false, fs_radius=800, fs_steps=30, fs_near=true, pred=true, pred_ping=45, pred_vis=false },
+    Neverlose = { yaw="Backward", pitch="Down", desync=true, inverter="Random Per Shift", dl=86, dr=58, jitter="5-Way", jamt=90, jspeed=200, lby=true, lby_min=60, lby_max=200, twist=40, lean=40, fl=true, flimit=11, fvar=70, panic=true, pcone=25, pext=60, pburst=true, dt=true, dt_pat="Random", dt_pitch=89, dt_yaw=140, dt_int=25, dt_charge=true, dt_min=14, res=true, res_aggr=true, res_min_conf=35, res_lby_w=55, res_vis_w=55, fs=false, fs_radius=800, fs_steps=30, fs_near=true, pred=true, pred_ping=55, pred_vis=false },
+    Freestanding = { yaw="Backward", pitch="Down", desync=true, inverter="Random Per Shift", dl=86, dr=86, jitter="Desync-Synced", jamt=60, jspeed=200, lby=true, lby_min=80, lby_max=300, twist=20, lean=25, fl=true, flimit=10, fvar=60, panic=true, pcone=25, pext=50, pburst=true, dt=true, dt_pat="Alternate", dt_pitch=89, dt_yaw=120, dt_int=35, dt_charge=true, dt_min=12, res=true, res_aggr=false, res_min_conf=45, res_lby_w=60, res_vis_w=40, fs=true, fs_radius=1000, fs_steps=30, fs_near=true, pred=true, pred_ping=50, pred_vis=false },
+}
+
+function apply_preset(name)
+    local p = PRESETS[name]
+    if not p then return end
+    local function set(el, v) if v ~= nil then pcall(function() el:set(v, true) end) end end
+    set(cfg_yaw_base, p.yaw); set(cfg_pitch_mode, p.pitch)
+    set(cfg_desync, p.desync); set(cfg_inverter, p.inverter)
+    set(cfg_desync_left, p.dl); set(cfg_desync_right, p.dr)
+    set(cfg_jitter_mode, p.jitter); set(cfg_jitter_amt, p.jamt); set(cfg_jitter_speed, p.jspeed)
+    set(cfg_lby_breaker, p.lby); set(cfg_lby_min, p.lby_min); set(cfg_lby_max, p.lby_max)
+    set(cfg_ext_angles, p.lean); set(cfg_twist, p.twist)
+    set(cfg_fake_lag, p.fl); set(cfg_fake_lag_limit, p.flimit); set(cfg_fake_lag_var, p.fvar)
+    set(cfg_panic, p.panic); set(cfg_panic_cone, p.pcone)
+    set(cfg_panic_ext, p.pext); set(cfg_panic_burst, p.pburst)
+    set(cfg_dt_enabled, p.dt); set(cfg_dt_pattern, p.dt_pat)
+    set(cfg_dt_pitch, p.dt_pitch); set(cfg_dt_yaw, p.dt_yaw); set(cfg_dt_interval, p.dt_int)
+    set(cfg_dt_req_charge, p.dt_charge); set(cfg_dt_min_charge, p.dt_min)
+    set(cfg_res_enabled, p.res); set(cfg_res_aggressive, p.res_aggr)
+    set(cfg_res_min_conf, p.res_min_conf)
+    set(cfg_res_lby_weight, p.res_lby_w); set(cfg_res_vis_weight, p.res_vis_w)
+    set(cfg_fs_enabled, p.fs); set(cfg_fs_radius, p.fs_radius)
+    set(cfg_fs_steps, p.fs_steps); set(cfg_fs_prefer_near, p.fs_near)
+    set(cfg_pred_enabled, p.pred); set(cfg_pred_ping, p.pred_ping); set(cfg_pred_vis, p.pred_vis)
+    reset_jitter()
+    S.lby_target = 0
+    S.desync_side = math.random() > 0.5
+    S.dt_state = DT_IDLE
+    S.dt_side = false
+    S.dt_yaw_offset_active = false
+    S.last_lean = 0
+end
+
+local DB_KEY = "wraith_ultimate_v85"
+local function snapshot()
+    return {
+        preset = tostring(cfg_preset:get()), enabled = cfg_enabled:get(),
+        yaw_base = cfg_yaw_base:get(), yaw_custom = cfg_yaw_custom:get(),
+        pitch_mode = cfg_pitch_mode:get(), pitch_custom = cfg_pitch_custom:get(),
+        ext_angles = cfg_ext_angles:get(),
+        desync = cfg_desync:get(), inverter = cfg_inverter:get(),
+        dl = cfg_desync_left:get(), dr = cfg_desync_right:get(), twist = cfg_twist:get(),
+        jmode = cfg_jitter_mode:get(), jamt = cfg_jitter_amt:get(), jspeed = cfg_jitter_speed:get(),
+        lby = cfg_lby_breaker:get(), lby_min = cfg_lby_min:get(), lby_max = cfg_lby_max:get(),
+        man_enabled = cfg_manual_enabled:get(),
+        panic = cfg_panic:get(), pcone = cfg_panic_cone:get(),
+        pext = cfg_panic_ext:get(), pburst = cfg_panic_burst:get(),
+        fl = cfg_fake_lag:get(), flimit = cfg_fake_lag_limit:get(), fvar = cfg_fake_lag_var:get(),
+        show_fake = cfg_show_fake:get(), hud = cfg_hud:get(),
+        dt_enabled = cfg_dt_enabled:get(), dt_pattern = cfg_dt_pattern:get(),
+        dt_pitch = cfg_dt_pitch:get(), dt_yaw = cfg_dt_yaw:get(),
+        dt_int = cfg_dt_interval:get(), dt_unchoke = cfg_dt_unchoke:get(),
+        dt_charge = cfg_dt_req_charge:get(), dt_mincharge = cfg_dt_min_charge:get(),
+        res_enabled = cfg_res_enabled:get(), res_aggr = cfg_res_aggressive:get(),
+        res_learn = cfg_res_learn:get(), res_hud = cfg_res_show_hud:get(),
+        res_min_conf = cfg_res_min_conf:get(),
+        res_lby_w = cfg_res_lby_weight:get(), res_vis_w = cfg_res_vis_weight:get(),
+        res_learn_rate = cfg_res_learn_rate:get(),
+        fs_enabled = cfg_fs_enabled:get(), fs_radius = cfg_fs_radius:get(),
+        fs_steps = cfg_fs_steps:get(), fs_near = cfg_fs_prefer_near:get(),
+        copy_enabled = cfg_copy_enabled:get(), copy_target = cfg_copy_target:get(),
+        copy_reverse = cfg_copy_reverse:get(), copy_desync = cfg_copy_desync:get(), copy_pitch = cfg_copy_pitch:get(),
+        wep_enabled = cfg_wep_enabled:get(), wep_sniper = cfg_wep_sniper:get(), wep_auto = cfg_wep_auto:get(), wep_pistol = cfg_wep_pistol:get(), wep_desync = cfg_wep_desync:get(),
+        target_hud = cfg_target_hud:get(), logger = cfg_logger:get(), log_max = cfg_log_max:get(),
+        res_smart_baim = cfg_res_smart_baim:get(), legit_check = cfg_legit_check:get(),
+        pred_enabled = cfg_pred_enabled:get(), pred_ping = cfg_pred_ping:get(), pred_vis = cfg_pred_vis:get()
+    }
+end
+
+function save_config()
+    pcall(function() database.write(DB_KEY, snapshot()); database.flush() end)
+    add_log("Config saved successfully.", Color3.fromRGB(80, 220, 120))
+end
+
+function load_config()
+    local ok, s = pcall(function() return database.read(DB_KEY) end)
+    if not ok or not s then add_log("No saved config found.", Color3.fromRGB(220, 80, 80)) return end
+    local function set(el, v) if v ~= nil then pcall(function() el:set(v, true) end) end end
+    set(cfg_enabled, s.enabled)
+    set(cfg_yaw_base, s.yaw_base); set(cfg_yaw_custom, s.yaw_custom)
+    set(cfg_pitch_mode, s.pitch_mode); set(cfg_pitch_custom, s.pitch_custom)
+    set(cfg_ext_angles, s.ext_angles)
+    set(cfg_desync, s.desync); set(cfg_inverter, s.inverter)
+    set(cfg_desync_left, s.dl); set(cfg_desync_right, s.dr); set(cfg_twist, s.twist)
+    set(cfg_jitter_mode, s.jmode); set(cfg_jitter_amt, s.jamt); set(cfg_jitter_speed, s.jspeed)
+    set(cfg_lby_breaker, s.lby); set(cfg_lby_min, s.lby_min); set(cfg_lby_max, s.lby_max)
+    set(cfg_manual_enabled, s.man_enabled)
+    set(cfg_panic, s.panic); set(cfg_panic_cone, s.pcone)
+    set(cfg_panic_ext, s.pext); set(cfg_panic_burst, s.pburst)
+    set(cfg_fake_lag, s.fl); set(cfg_fake_lag_limit, s.flimit); set(cfg_fake_lag_var, s.fvar)
+    set(cfg_show_fake, s.show_fake); set(cfg_hud, s.hud)
+    set(cfg_dt_enabled, s.dt_enabled); set(cfg_dt_pattern, s.dt_pattern)
+    set(cfg_dt_pitch, s.dt_pitch); set(cfg_dt_yaw, s.dt_yaw)
+    set(cfg_dt_interval, s.dt_int); set(cfg_dt_unchoke, s.dt_unchoke)
+    set(cfg_dt_req_charge, s.dt_charge); set(cfg_dt_min_charge, s.dt_mincharge)
+    set(cfg_res_enabled, s.res_enabled); set(cfg_res_aggressive, s.res_aggr)
+    set(cfg_res_learn, s.res_learn); set(cfg_res_show_hud, s.res_hud)
+    set(cfg_res_min_conf, s.res_min_conf)
+    set(cfg_res_lby_weight, s.res_lby_w); set(cfg_res_vis_weight, s.res_vis_w)
+    set(cfg_res_learn_rate, s.res_learn_rate)
+    set(cfg_fs_enabled, s.fs_enabled); set(cfg_fs_radius, s.fs_radius)
+    set(cfg_fs_steps, s.fs_steps); set(cfg_fs_prefer_near, s.fs_near)
+    set(cfg_copy_enabled, s.copy_enabled); set(cfg_copy_target, s.copy_target)
+    set(cfg_copy_reverse, s.copy_reverse); set(cfg_copy_desync, s.copy_desync)
+    set(cfg_copy_pitch, s.copy_pitch)
+    set(cfg_wep_enabled, s.wep_enabled); set(cfg_wep_sniper, s.wep_sniper)
+    set(cfg_wep_auto, s.wep_auto); set(cfg_wep_pistol, s.wep_pistol)
+    set(cfg_wep_desync, s.wep_desync)
+    set(cfg_target_hud, s.target_hud); set(cfg_logger, s.logger); set(cfg_log_max, s.log_max)
+    set(cfg_res_smart_baim, s.res_smart_baim); set(cfg_legit_check, s.legit_check)
+    set(cfg_pred_enabled, s.pred_enabled); set(cfg_pred_ping, s.pred_ping); set(cfg_pred_vis, s.pred_vis)
+    reset_jitter(); S.dt_state = DT_IDLE
+    add_log("Config loaded successfully.", Color3.fromRGB(80, 220, 120))
+end
+
+function reset_all()
+    pcall(function() aa.reset() end)
+    pcall(function() aa.override_fake_lag(false) end)
+    pcall(function() aa.override_yaw_offset(nil) end)
+    pcall(function() rage.override_force_baim(false) end)
+    RES = {}
+    apply_preset("Default")
+    S.dt_state = DT_IDLE
+    S.manual_dir = nil
+    S.copy_yaw = nil
+    add_log("Reset to Default.", Color3.fromRGB(255, 200, 80))
+end
+
+apply_preset("Default")
+add_log("Wraith Ultimate v8.5 Loaded.", Color3.fromRGB(180, 80, 255))
+print("[Wraith] Ultimate v8.5 loaded")
